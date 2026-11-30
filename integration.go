@@ -38,6 +38,9 @@ type Integration struct {
 	Templates      *Templates    `json:"templates"`
 	Labels         []*Label      `json:"labels"`
 	DynamicLabels  []*Label      `json:"dynamic_labels"`
+	// AcknowledgeTimeout is the number of seconds after a user acknowledges an alert group before it's
+	// unacknowledged and escalation starts again. nil means the timeout is off.
+	AcknowledgeTimeout *int `json:"acknowledge_timeout"`
 }
 
 type DefaultRoute struct {
@@ -153,6 +156,8 @@ type CreateIntegrationOptions struct {
 	DefaultRoute  *DefaultRoute `json:"default_route,omitempty"`
 	Labels        []*Label      `json:"labels,omitempty"`
 	DynamicLabels []*Label      `json:"dynamic_labels,omitempty"`
+	// AcknowledgeTimeout in seconds (60-86400). nil leaves the timeout off.
+	AcknowledgeTimeout *int `json:"acknowledge_timeout,omitempty"`
 }
 
 // CreateIntegration creates integration with type, team_id and optional given name.
@@ -185,6 +190,16 @@ type UpdateIntegrationOptions struct {
 	//   &[]*Label{}    -> send [] (clear labels on the server)
 	Labels        *[]*Label `json:"labels,omitempty"`
 	DynamicLabels *[]*Label `json:"dynamic_labels,omitempty"`
+	// AcknowledgeTimeout uses a double pointer so callers can distinguish:
+	//   nil                  -> omit field (preserve the existing timeout on the server)
+	//   NullableInt(nil)     -> send null (turn the timeout off)
+	//   NullableInt(&1800)   -> send 1800 seconds
+	AcknowledgeTimeout **int `json:"acknowledge_timeout,omitempty"`
+}
+
+// NullableInt returns a value for a nullable integer field of an update request. A nil value is sent as null.
+func NullableInt(value *int) **int {
+	return &value
 }
 
 // EmptyLabelList returns a pointer to an empty label slice for update requests.
