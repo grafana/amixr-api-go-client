@@ -27,20 +27,18 @@ type PaginatedIntegrationsResponse struct {
 }
 
 type Integration struct {
-	ID             string        `json:"id"`
-	TeamId         string        `json:"team_id"`
-	Name           string        `json:"name"`
-	Link           string        `json:"link"`
-	InboundEmail   string        `json:"inbound_email"`
-	IncidentsCount int           `json:"incidents_count"`
-	Type           string        `json:"type"`
-	DefaultRoute   *DefaultRoute `json:"default_route"`
-	Templates      *Templates    `json:"templates"`
-	Labels         []*Label      `json:"labels"`
-	DynamicLabels  []*Label      `json:"dynamic_labels"`
-	// AcknowledgeTimeout is the number of seconds after a user acknowledges an alert group before it's
-	// unacknowledged and escalation starts again. nil means the timeout is off.
-	AcknowledgeTimeout *int `json:"acknowledge_timeout"`
+	ID                 string        `json:"id"`
+	TeamId             string        `json:"team_id"`
+	Name               string        `json:"name"`
+	Link               string        `json:"link"`
+	InboundEmail       string        `json:"inbound_email"`
+	IncidentsCount     int           `json:"incidents_count"`
+	Type               string        `json:"type"`
+	DefaultRoute       *DefaultRoute `json:"default_route"`
+	Templates          *Templates    `json:"templates"`
+	Labels             []*Label      `json:"labels"`
+	DynamicLabels      []*Label      `json:"dynamic_labels"`
+	AcknowledgeTimeout *int          `json:"acknowledge_timeout"`
 }
 
 type DefaultRoute struct {
@@ -149,15 +147,14 @@ func (service *IntegrationService) GetIntegration(id string, opt *GetIntegration
 }
 
 type CreateIntegrationOptions struct {
-	TeamId        string        `json:"team_id"`
-	Name          string        `json:"name,omitempty"`
-	Type          string        `json:"type,omitempty"`
-	Templates     *Templates    `json:"templates,omitempty"`
-	DefaultRoute  *DefaultRoute `json:"default_route,omitempty"`
-	Labels        []*Label      `json:"labels,omitempty"`
-	DynamicLabels []*Label      `json:"dynamic_labels,omitempty"`
-	// AcknowledgeTimeout in seconds (60-86400). nil leaves the timeout off.
-	AcknowledgeTimeout *int `json:"acknowledge_timeout,omitempty"`
+	TeamId             string        `json:"team_id"`
+	Name               string        `json:"name,omitempty"`
+	Type               string        `json:"type,omitempty"`
+	Templates          *Templates    `json:"templates,omitempty"`
+	DefaultRoute       *DefaultRoute `json:"default_route,omitempty"`
+	Labels             []*Label      `json:"labels,omitempty"`
+	DynamicLabels      []*Label      `json:"dynamic_labels,omitempty"`
+	AcknowledgeTimeout *int          `json:"acknowledge_timeout,omitempty"`
 }
 
 // CreateIntegration creates integration with type, team_id and optional given name.
@@ -191,9 +188,8 @@ type UpdateIntegrationOptions struct {
 	Labels        *[]*Label `json:"labels,omitempty"`
 	DynamicLabels *[]*Label `json:"dynamic_labels,omitempty"`
 	// AcknowledgeTimeout uses a double pointer so callers can distinguish:
-	//   nil                  -> omit field (preserve the existing timeout on the server)
-	//   NullableInt(nil)     -> send null (turn the timeout off)
-	//   NullableInt(&1800)   -> send 1800 seconds
+	//   nil              -> omit field (preserve the existing timeout on the server)
+	//   NullableInt(nil) -> send null (turn the timeout off)
 	AcknowledgeTimeout **int `json:"acknowledge_timeout,omitempty"`
 }
 
