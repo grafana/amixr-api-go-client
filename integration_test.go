@@ -475,3 +475,115 @@ func TestGetIntegration(t *testing.T) {
 		t.Errorf("returned\n %+v\n want\n %+v\n", integration, want)
 	}
 }
+
+func TestIntegration_UnmarshalAcknowledgeTimeout(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want *int
+	}{
+		{name: "missing field", body: `{"id": "CFRPV98RPR1U8"}`, want: nil},
+		{name: "null", body: `{"id": "CFRPV98RPR1U8", "acknowledge_timeout": null}`, want: nil},
+		{name: "seconds", body: `{"id": "CFRPV98RPR1U8", "acknowledge_timeout": 1800}`, want: intPtr(1800)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var integration Integration
+			if err := json.Unmarshal([]byte(tt.body), &integration); err != nil {
+				t.Fatalf("json.Unmarshal() error = %v", err)
+			}
+			if !reflect.DeepEqual(integration.AcknowledgeTimeout, tt.want) {
+				t.Errorf("AcknowledgeTimeout = %v, want %v", integration.AcknowledgeTimeout, tt.want)
+			}
+		})
+	}
+}
+
+func TestCreateIntegrationOptions_MarshalAcknowledgeTimeout(t *testing.T) {
+	tests := []struct {
+		name string
+		opts CreateIntegrationOptions
+		want string
+	}{
+		{name: "nil is omitted", opts: CreateIntegrationOptions{Type: "webhook"}, want: ""},
+		{name: "value is sent", opts: CreateIntegrationOptions{Type: "webhook", AcknowledgeTimeout: intPtr(1800)}, want: "1800"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body, err := json.Marshal(tt.opts)
+			if err != nil {
+				t.Fatalf("json.Marshal() error = %v", err)
+			}
+			if got := rawJSONField(t, body, "acknowledge_timeout"); got != tt.want {
+				t.Errorf("acknowledge_timeout in request body = %q, want %q; body = %s", got, tt.want, body)
+			}
+		})
+	}
+}
+
+func TestUpdateIntegration_AcknowledgeTimeoutRequestBody(t *testing.T) {
+	tests := []struct {
+		name string
+		opts *UpdateIntegrationOptions
+		want string
+	}{
+		{
+			name: "nil is omitted so the server keeps the existing timeout",
+			opts: &UpdateIntegrationOptions{Name: "integration", TeamId: "team"},
+			want: "",
+		},
+		{
+			name: "NullableInt(nil) is sent as null to turn the timeout off",
+			opts: &UpdateIntegrationOptions{Name: "integration", TeamId: "team", AcknowledgeTimeout: NullableInt(nil)},
+			want: "null",
+		},
+		{
+			name: "NullableInt with a value sends the seconds",
+			opts: &UpdateIntegrationOptions{Name: "integration", TeamId: "team", AcknowledgeTimeout: NullableInt(intPtr(2700))},
+			want: "2700",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, server, client := setup(t)
+			defer teardown(server)
+
+			mux.HandleFunc("/api/v1/integrations/CFRPV98RPR1U8/", func(w http.ResponseWriter, r *http.Request) {
+				testRequestMethod(t, r, "PUT")
+
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Fatalf("ReadAll() error = %v", err)
+				}
+				if got := rawJSONField(t, body, "acknowledge_timeout"); got != tt.want {
+					t.Errorf("acknowledge_timeout in request body = %q, want %q; body = %s", got, tt.want, body)
+				}
+
+				fmt.Fprint(w, testIntegrationBody)
+			})
+
+			if _, _, err := client.Integrations.UpdateIntegration("CFRPV98RPR1U8", tt.opts); err != nil {
+				t.Fatalf("UpdateIntegration() error = %v", err)
+			}
+		})
+	}
+}
+
+// rawJSONField returns the raw JSON of a top-level field, or "" when the field is absent.
+func rawJSONField(t *testing.T, body []byte, field string) string {
+	t.Helper()
+
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v; body = %s", err, body)
+	}
+
+	return strings.TrimSpace(string(payload[field]))
+}
+
+func intPtr(i int) *int {
+	return &i
+}
