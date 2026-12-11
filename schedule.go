@@ -39,6 +39,12 @@ type Schedule struct {
 	TimeZone           string         `json:"time_zone"`
 	Slack              *SlackSchedule `json:"slack"`
 	Shifts             *[]string      `json:"shifts"`
+	// Notification settings. They are nil when the server does not return them.
+	NotifyOnCallShiftFreq *int   `json:"notify_oncall_shift_freq"`
+	MentionOnCallStart    *bool  `json:"mention_oncall_start"`
+	MentionOnCallNext     *bool  `json:"mention_oncall_next"`
+	NotifyEmptyOnCall     *int   `json:"notify_empty_oncall"`
+	EnabledReports        *[]int `json:"enabled_reports"`
 }
 
 type SlackSchedule struct {
@@ -108,6 +114,15 @@ type CreateScheduleOptions struct {
 	TimeZone           string         `json:"time_zone,omitempty"`
 	Slack              *SlackSchedule `json:"slack,omitempty"`
 	Shifts             *[]string      `json:"shifts"`
+	// Notification settings. nil omits the field so the server keeps (or defaults) its value.
+	// NotifyOnCallShiftFreq: 0 never, 1 each shift.
+	NotifyOnCallShiftFreq *int  `json:"notify_oncall_shift_freq,omitempty"`
+	MentionOnCallStart    *bool `json:"mention_oncall_start,omitempty"`
+	MentionOnCallNext     *bool `json:"mention_oncall_next,omitempty"`
+	// NotifyEmptyOnCall: 0 notify channel, 1 mention previous shift's user, 2 post without mentions, 3 do nothing.
+	NotifyEmptyOnCall *int `json:"notify_empty_oncall,omitempty"`
+	// EnabledReports: 1 gaps report, 2 empty shifts report. A pointer to an empty slice sends [] and disables both.
+	EnabledReports *[]int `json:"enabled_reports,omitempty"`
 }
 
 // CreateSchedule creates a schedule with given name, type and other parameters depending on type/
@@ -141,6 +156,15 @@ type UpdateScheduleOptions struct {
 	EnableWebOverrides bool           `json:"enable_web_overrides"`
 	Slack              *SlackSchedule `json:"slack,omitempty"`
 	Shifts             *[]string      `json:"shifts"`
+	// Notification settings. nil omits the field so the server keeps (or defaults) its value.
+	// NotifyOnCallShiftFreq: 0 never, 1 each shift.
+	NotifyOnCallShiftFreq *int  `json:"notify_oncall_shift_freq,omitempty"`
+	MentionOnCallStart    *bool `json:"mention_oncall_start,omitempty"`
+	MentionOnCallNext     *bool `json:"mention_oncall_next,omitempty"`
+	// NotifyEmptyOnCall: 0 notify channel, 1 mention previous shift's user, 2 post without mentions, 3 do nothing.
+	NotifyEmptyOnCall *int `json:"notify_empty_oncall,omitempty"`
+	// EnabledReports: 1 gaps report, 2 empty shifts report. A pointer to an empty slice sends [] and disables both.
+	EnabledReports *[]int `json:"enabled_reports,omitempty"`
 }
 
 // UpdateSchedule updates a schedule.
