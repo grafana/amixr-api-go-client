@@ -165,3 +165,60 @@ func TestGetSchedule(t *testing.T) {
 		t.Errorf("returned\n %+v\n want\n %+v\n", schedule, want)
 	}
 }
+
+func TestScheduleNotificationSettingsPayloads(t *testing.T) {
+	freq, empty := 1, 3
+	mention := false
+	reports := []int{1}
+	none := []int{}
+
+	for _, tc := range []struct {
+		name    string
+		options any
+		want    map[string]string
+	}{
+		{"create set", CreateScheduleOptions{Type: "web", NotifyOnCallShiftFreq: &freq, MentionOnCallStart: &mention, MentionOnCallNext: &mention, NotifyEmptyOnCall: &empty, EnabledReports: &reports},
+			map[string]string{"notify_oncall_shift_freq": "1", "mention_oncall_start": "false", "mention_oncall_next": "false", "notify_empty_oncall": "3", "enabled_reports": "[1]"}},
+		{"update disable reports", UpdateScheduleOptions{EnabledReports: &none},
+			map[string]string{"enabled_reports": "[]"}},
+		{"update omitted", UpdateScheduleOptions{}, map[string]string{}},
+	} {
+		b, err := json.Marshal(tc.options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(b, &body); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []string{"notify_oncall_shift_freq", "mention_oncall_start", "mention_oncall_next", "notify_empty_oncall", "enabled_reports"} {
+			got, present := body[k]
+			want, wantPresent := tc.want[k]
+			if present != wantPresent || string(got) != want {
+				t.Errorf("%s: %s = %q (present=%v), want %q (present=%v)", tc.name, k, got, present, want, wantPresent)
+			}
+		}
+	}
+}
+
+func TestGetScheduleNotificationSettings(t *testing.T) {
+	mux, server, client := setup(t)
+	defer teardown(server)
+
+	mux.HandleFunc("/api/v1/schedules/SBM7DV7BKFUYU/", func(w http.ResponseWriter, r *http.Request) {
+		testRequestMethod(t, r, "GET")
+		fmt.Fprint(w, `{"id": "SBM7DV7BKFUYU", "notify_oncall_shift_freq": 0, "mention_oncall_start": true, "mention_oncall_next": false, "notify_empty_oncall": 2, "enabled_reports": []}`)
+	})
+
+	s, _, err := client.Schedules.GetSchedule("SBM7DV7BKFUYU", &GetScheduleOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.NotifyOnCallShiftFreq == nil || *s.NotifyOnCallShiftFreq != 0 ||
+		s.MentionOnCallStart == nil || !*s.MentionOnCallStart ||
+		s.MentionOnCallNext == nil || *s.MentionOnCallNext ||
+		s.NotifyEmptyOnCall == nil || *s.NotifyEmptyOnCall != 2 ||
+		s.EnabledReports == nil || len(*s.EnabledReports) != 0 {
+		t.Errorf("unexpected notification settings: %+v", s)
+	}
+}
