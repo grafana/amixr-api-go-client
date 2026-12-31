@@ -520,3 +520,107 @@ func TestAutodiscoveryIgnoresCallerContext(t *testing.T) {
 		t.Errorf("BaseURL = %s, want %s", got, want)
 	}
 }
+
+func TestAutodiscoveryRetriesAfterAttemptTimeout(t *testing.T) {
+	var attempts atomic.Int32
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	mux.HandleFunc("/api/plugins/grafana-irm-app/settings", func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) == 1 {
+			// First attempt hangs past the per-attempt timeout.
+			select {
+			case <-r.Context().Done():
+			case <-time.After(2 * time.Second):
+			}
+			return
+		}
+		settingsHandler(server.URL+"/oncall", nil)(w, r)
+	})
+
+	c, err := NewWithGrafanaAutodiscovery(server.URL, "glsa_grafana", "oncall_token", "")
+	if err != nil {
+		t.Fatalf("constructor error: %v", err)
+	}
+	c.pluginLookupBudget = 5 * time.Second
+	c.pluginAttemptTimeout = 200 * time.Millisecond
+
+	if err := c.EnsureBaseURL(context.Background()); err != nil {
+		t.Fatalf("EnsureBaseURL error: %v", err)
+	}
+	if got := attempts.Load(); got != 2 {
+		t.Errorf("attempts = %d, want 2", got)
+	}
+	if got, want := c.BaseURL().String(), expectedBaseURL(server.URL+"/oncall"); got != want {
+		t.Errorf("BaseURL = %s, want %s", got, want)
+	}
+}
+
+func TestAutodiscoveryAllAttemptsHangFailsWithinBudget(t *testing.T) {
+	var attempts atomic.Int32
+	release := make(chan struct{})
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	defer close(release)
+	mux.HandleFunc("/api/plugins/grafana-irm-app/settings", func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	})
+
+	c, err := NewWithGrafanaAutodiscovery(server.URL, "glsa_grafana", "oncall_token", "")
+	if err != nil {
+		t.Fatalf("constructor error: %v", err)
+	}
+	c.pluginLookupBudget = 5 * time.Second
+	c.pluginAttemptTimeout = 200 * time.Millisecond
+
+	start := time.Now()
+	err = c.EnsureBaseURL(context.Background())
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("EnsureBaseURL succeeded, want error")
+	}
+	if !strings.Contains(err.Error(), "failed to request plugin settings") {
+		t.Errorf("error = %v, want it to contain %q", err, "failed to request plugin settings")
+	}
+	if elapsed > c.pluginLookupBudget+500*time.Millisecond {
+		t.Errorf("lookup took %v, want within budget %v", elapsed, c.pluginLookupBudget)
+	}
+	if got := attempts.Load(); got != 3 {
+		t.Errorf("attempts = %d, want 3", got)
+	}
+}
+
+func TestAutodiscoveryDoesNotRetryClientError(t *testing.T) {
+	var attempts atomic.Int32
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	mux.HandleFunc("/api/plugins/grafana-irm-app/settings", func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		http.NotFound(w, r)
+	})
+
+	c, err := NewWithGrafanaAutodiscovery(server.URL, "glsa_grafana", "oncall_token", "")
+	if err != nil {
+		t.Fatalf("constructor error: %v", err)
+	}
+	if err := c.EnsureBaseURL(context.Background()); err == nil {
+		t.Fatal("EnsureBaseURL succeeded, want error")
+	}
+	if got := attempts.Load(); got != 1 {
+		t.Errorf("attempts = %d, want 1", got)
+	}
+}
+
+func TestPluginSettingsHTTPClientDoesNotMutateCaller(t *testing.T) {
+	hc := &http.Client{}
+	_ = pluginSettingsHTTPClient(hc, time.Second)
+	if hc.Timeout != 0 {
+		t.Errorf("caller client Timeout = %v, want 0", hc.Timeout)
+	}
+}

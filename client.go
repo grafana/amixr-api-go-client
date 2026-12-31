@@ -27,6 +27,16 @@ const (
 		"and that the Grafana auth token has the plugins.app:access permission"
 )
 
+// Plugin settings lookup timing. Three attempts must fit in the overall budget:
+// 3*5s of attempts plus 0.5s and 1s of backoff is 16.5s, under 17s. The retry
+// waits are part of that formula, so change them together with the budget.
+const (
+	pluginLookupBudget         = 17 * time.Second
+	pluginLookupAttemptTimeout = 5 * time.Second
+	pluginLookupRetryWaitMin   = 500 * time.Millisecond
+	pluginLookupRetryWaitMax   = 2 * time.Second
+)
+
 // NoTeamID is the team_id filter value that matches objects that do not belong to a team.
 // It is supported by integrations and alert groups, but not by users.
 const NoTeamID = "null"
@@ -57,6 +67,11 @@ type Client struct {
 	configuredBaseURL string
 	warnMu            sync.Mutex
 	warnings          []string
+
+	// Plugin settings lookup timeouts. Zero means use the defaults below.
+	// Only tests override them.
+	pluginLookupBudget   time.Duration
+	pluginAttemptTimeout time.Duration
 
 	// List of Services. Keep in sync with func newClient
 	Alerts                *AlertService
@@ -400,7 +415,7 @@ func (c *Client) GrafanaURL() *url.URL {
 // returns an error when the plugin lookup was possible but failed and no
 // oncallURL is configured, or when oncallURL is invalid. The result, including
 // an error, is cached for the life of the client. The first call blocks while
-// the lookup runs (up to 15s) and concurrent callers wait for the same lookup.
+// the lookup runs (up to 17s) and concurrent callers wait for the same lookup.
 // ctx is currently unused: the lookup runs with its own timeout so that its
 // result does not depend on the first caller's context.
 func (c *Client) EnsureBaseURL(ctx context.Context) error {
@@ -471,7 +486,15 @@ func (c *Client) fetchOnCallURLFromPlugin(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("failed to build plugin settings URL: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	budget, attemptTimeout := c.pluginLookupBudget, c.pluginAttemptTimeout
+	if budget <= 0 {
+		budget = pluginLookupBudget
+	}
+	if attemptTimeout <= 0 {
+		attemptTimeout = pluginLookupAttemptTimeout
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, settingsURL, nil)
@@ -486,7 +509,7 @@ func (c *Client) fetchOnCallURLFromPlugin(ctx context.Context) (string, error) {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
-	resp, err := pluginSettingsHTTPClient(c.client.HTTPClient).Do(req)
+	resp, err := pluginSettingsHTTPClient(c.client.HTTPClient, attemptTimeout).Do(req)
 	if err != nil {
 		return "", fmt.Errorf("failed to request plugin settings: %w", err)
 	}
@@ -512,11 +535,23 @@ func (c *Client) fetchOnCallURLFromPlugin(ctx context.Context) (string, error) {
 
 // pluginSettingsHTTPClient wraps httpClient in a low-retry client for the
 // best-effort plugin-settings lookup so a missing plugin or unreachable Grafana
-// fails fast.
-func pluginSettingsHTTPClient(httpClient *http.Client) *http.Client {
+// fails fast. Each attempt gets its own attemptTimeout, so one hung connection
+// cannot use the whole lookup budget. httpClient is copied, never modified.
+//
+// A per-attempt timeout surfaces as a url.Error while the lookup context is
+// still alive, which retryablehttp's DefaultRetryPolicy retries. Once the
+// lookup context is done, the policy stops retrying.
+func pluginSettingsHTTPClient(httpClient *http.Client, attemptTimeout time.Duration) *http.Client {
+	attemptClient := *httpClient
+	if attemptClient.Timeout <= 0 || attemptClient.Timeout > attemptTimeout {
+		attemptClient.Timeout = attemptTimeout
+	}
+
 	rc := retryablehttp.NewClient()
-	rc.HTTPClient = httpClient
+	rc.HTTPClient = &attemptClient
 	rc.RetryMax = 2
+	rc.RetryWaitMin = pluginLookupRetryWaitMin
+	rc.RetryWaitMax = pluginLookupRetryWaitMax
 	rc.Logger = nil
 	return rc.StandardClient()
 }
